@@ -66,6 +66,60 @@ describe('StarmapRenderer', () => {
     expect(ctx.stroke).toHaveBeenCalledTimes(1)
   })
 
+  it('strokes all visible stargates as one path', () => {
+    const ctx = makeMockCtx()
+    const canvas = makeMockCanvas(ctx)
+    const data = {
+      systems: [
+        { id: 1, name: 'Alpha', constellationId: 1, regionId: 1, x: 0, y: 0 },
+        { id: 2, name: 'Beta', constellationId: 1, regionId: 1, x: 40, y: 0 },
+        { id: 3, name: 'Gamma', constellationId: 1, regionId: 1, x: 0, y: 30 },
+      ],
+      stargates: [{ fromSystemId: 1, toSystemId: 2 }, { fromSystemId: 2, toSystemId: 3 }, { fromSystemId: 3, toSystemId: 1 }],
+    }
+    const renderer = new StarmapRenderer(canvas as any, data, { systemDotOpacity: 0 })
+
+    renderer.draw()
+
+    expect(ctx.moveTo).toHaveBeenCalledTimes(3)
+    expect(ctx.lineTo).toHaveBeenCalledTimes(3)
+    expect(ctx.stroke).toHaveBeenCalledTimes(1)
+  })
+
+  it('draws a stargate listed in both directions once', () => {
+    const ctx = makeMockCtx()
+    const canvas = makeMockCanvas(ctx)
+    const data = { ...sampleData, stargates: [{ fromSystemId: 1, toSystemId: 2 }, { fromSystemId: 2, toSystemId: 1 }] }
+    const renderer = new StarmapRenderer(canvas as any, data)
+
+    renderer.draw()
+
+    expect(ctx.moveTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('still draws a stargate with one end off screen', () => {
+    const ctx = makeMockCtx()
+    const canvas = makeMockCanvas(ctx)
+    const data = { ...sampleData, stargates: [{ fromSystemId: 2, toSystemId: 3 }] }
+    const renderer = new StarmapRenderer(canvas as any, data)
+
+    renderer.draw()
+
+    expect(ctx.lineTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('skips the system dot pass entirely when systemDotOpacity is 0', () => {
+    const ctx = makeMockCtx()
+    const canvas = makeMockCanvas(ctx)
+    const renderer = new StarmapRenderer(canvas as any, sampleData, { systemDotOpacity: 0, initialViewport: { scale: 100 } })
+
+    renderer.draw()
+
+    expect(ctx.arc).not.toHaveBeenCalled()
+    expect(ctx.fill).not.toHaveBeenCalled()
+    expect(ctx.fillText).not.toHaveBeenCalled()
+  })
+
   it('excludes systems outside the visible viewport bounds from rendering', () => {
     const ctx = makeMockCtx()
     const canvas = makeMockCanvas(ctx)

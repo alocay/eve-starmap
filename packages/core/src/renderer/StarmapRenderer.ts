@@ -45,12 +45,31 @@ function computeBounds(systems: SystemNode[]) {
   return { minX, minY, maxX, maxY }
 }
 
+// Each stargate's two ends in world space, [ax, ay, bx, by] per gate. The
+// data lists every gate in both directions; a line is the same either way,
+// so each pair is kept once. Gates naming an unknown system are dropped.
+function gateSegments(stargates: UniverseData['stargates'], systemsById: Map<number, SystemNode>): Float64Array {
+  const seen = new Set<string>()
+  const out: number[] = []
+  for (const { fromSystemId, toSystemId } of stargates) {
+    const key = fromSystemId < toSystemId ? `${fromSystemId}:${toSystemId}` : `${toSystemId}:${fromSystemId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const from = systemsById.get(fromSystemId)
+    const to = systemsById.get(toSystemId)
+    if (!from || !to) continue
+    out.push(from.x, from.y, to.x, to.y)
+  }
+  return Float64Array.from(out)
+}
+
 export class StarmapRenderer {
   private ctx: CanvasRenderingContext2D
   private canvas: HTMLCanvasElement
   private data: UniverseData
   private systemsById: Map<number, SystemNode>
   private quadtree: Quadtree
+  private gates: Float64Array
   private layers: Layer[]
   private viewport: Viewport
   private options: StarmapRendererOptions
@@ -66,6 +85,7 @@ export class StarmapRenderer {
     this.canvas = canvas
     this.data = validateUniverseData(data)
     this.systemsById = new Map(this.data.systems.map(s => [s.id, s]))
+    this.gates = gateSegments(this.data.stargates, this.systemsById)
     this.layers = options.layers ?? []
     this.options = options
     this.viewport = {
@@ -164,21 +184,22 @@ export class StarmapRenderer {
 
     const bounds = getVisibleWorldBounds(viewport)
     const visibleSystems = this.quadtree.queryRange(bounds)
-    const visibleIds = new Set(visibleSystems.map(s => s.id))
 
+    // Every gate with an end on screen, as one path and one stroke: stroking
+    // each line separately cost ~8 ms a frame with the whole cluster in view.
+    const { gates } = this
+    const inView = (x: number, y: number) => x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY
     ctx.strokeStyle = '#2a3340'
-    for (const gate of this.data.stargates) {
-      if (!visibleIds.has(gate.fromSystemId) && !visibleIds.has(gate.toSystemId)) continue
-      const from = this.systemsById.get(gate.fromSystemId)
-      const to = this.systemsById.get(gate.toSystemId)
-      if (!from || !to) continue
-      const a = worldToScreen(viewport, from.x, from.y)
-      const b = worldToScreen(viewport, to.x, to.y)
-      ctx.beginPath()
+    ctx.beginPath()
+    for (let i = 0; i < gates.length; i += 4) {
+      const ax = gates[i], ay = gates[i + 1], bx = gates[i + 2], by = gates[i + 3]
+      if (!inView(ax, ay) && !inView(bx, by)) continue
+      const a = worldToScreen(viewport, ax, ay)
+      const b = worldToScreen(viewport, bx, by)
       ctx.moveTo(a.x, a.y)
       ctx.lineTo(b.x, b.y)
-      ctx.stroke()
     }
+    ctx.stroke()
 
     if (!this.options.systemDotOnTop) this.drawSystemDots(visibleSystems)
 
@@ -190,6 +211,8 @@ export class StarmapRenderer {
   }
 
   private drawSystemDots(visibleSystems: SystemNode[]): void {
+    // Hidden dots (a host drawing its own nodes): skip thousands of arcs.
+    if (this.options.systemDotOpacity === 0) return
     const { ctx, viewport } = this
     const showLabels = viewport.scale >= LOD_LABEL_SCALE_THRESHOLD
     const radius = this.options.systemDotRadius ?? SYSTEM_DOT_RADIUS
