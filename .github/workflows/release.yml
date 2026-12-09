@@ -1,0 +1,50 @@
+name: Release
+
+# Bumps eve-starmap and eve-starmap-react together, tags, pushes main and
+# publishes both to npm, by running scripts/release.js. Start it from the
+# Actions tab: Release -> Run workflow, on main.
+#
+# npm auth is trusted publishing (OIDC): no token secret. Each package must
+# list this repo and this workflow file (release.yml) as a trusted publisher
+# on npmjs.com (package -> Settings -> Trusted publishing).
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'patch, minor, major, or an exact version (e.g. 0.2.0)'
+        required: true
+        default: patch
+
+permissions:
+  contents: write   # push the version commit and tag
+  id-token: write   # npm trusted publishing
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          # Trusted publishing needs npm 11.5.1 or later, which Node 24 ships.
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      # npm ci, not install: the script refuses a dirty tree, and install can
+      # rewrite package-lock.json.
+      - run: npm ci
+      - name: Git identity for the version commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Release
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: node scripts/release.js "$BUMP" --ci

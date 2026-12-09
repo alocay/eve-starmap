@@ -6,6 +6,9 @@
 // of leaving it to be remembered by hand each time.
 //
 // Run manually: node scripts/release.js <patch|minor|major|<explicit-version>> [--yes]
+// In GitHub Actions (.github/workflows/release.yml) it runs with --ci: no
+// npm login and no prompt, since npm trusts the workflow itself (trusted
+// publishing over OIDC) and whoever started the run already chose the bump.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -54,10 +57,11 @@ async function confirm(question) {
 async function main() {
   const args = process.argv.slice(2)
   const bump = args.find((a) => !a.startsWith('--'))
-  const autoYes = args.includes('--yes') || args.includes('-y')
+  const ci = args.includes('--ci')
+  const autoYes = ci || args.includes('--yes') || args.includes('-y')
 
   if (!bump) {
-    console.error('Usage: node scripts/release.js <patch|minor|major|<explicit-version>> [--yes]')
+    console.error('Usage: node scripts/release.js <patch|minor|major|<explicit-version>> [--yes] [--ci]')
     process.exit(1)
   }
 
@@ -80,10 +84,12 @@ async function main() {
     process.exit(1)
   }
 
-  console.log('\n== npm login ==')
-  run('npm', ['login'], { shell: NPM_SHELL })
-  const whoami = runCapture('npm', ['whoami'], { shell: NPM_SHELL })
-  console.log(`Logged in to npm as ${whoami}`)
+  if (!ci) {
+    console.log('\n== npm login ==')
+    run('npm', ['login'], { shell: NPM_SHELL })
+    const whoami = runCapture('npm', ['whoami'], { shell: NPM_SHELL })
+    console.log(`Logged in to npm as ${whoami}`)
+  }
 
   console.log('\n== build + test ==')
   run('npm', ['run', 'build'], { cwd: ROOT, shell: NPM_SHELL })
