@@ -1,12 +1,14 @@
 name: Release
 
 # Bumps eve-starmap and eve-starmap-react together, tags, pushes main and
-# publishes both to npm, by running scripts/release.js. Start it from the
-# Actions tab: Release -> Run workflow, on main.
+# stages both on npm, by running scripts/release.js --ci. Start it from the
+# Actions tab: Release -> Run workflow, on main. Nothing goes live until a
+# maintainer approves the staged versions on npmjs.com (Staged Packages tab).
 #
 # npm auth is trusted publishing (OIDC): no token secret. Each package must
 # list this repo and this workflow file (release.yml) as a trusted publisher
-# on npmjs.com (package -> Settings -> Trusted publishing).
+# on npmjs.com (package -> Settings -> Trusted publishing), with direct
+# publishing left off.
 
 on:
   workflow_dispatch:
@@ -34,9 +36,10 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          # Trusted publishing needs npm 11.5.1 or later, which Node 24 ships.
           node-version: 24
           registry-url: https://registry.npmjs.org
+      # npm stage needs npm 11.15 or later; Node 24 may ship an older npm 11.
+      - run: npm install -g "npm@>=11.15.0"
       # npm ci, not install: the script refuses a dirty tree, and install can
       # rewrite package-lock.json.
       - run: npm ci

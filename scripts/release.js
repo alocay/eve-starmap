@@ -9,6 +9,9 @@
 // In GitHub Actions (.github/workflows/release.yml) it runs with --ci: no
 // npm login and no prompt, since npm trusts the workflow itself (trusted
 // publishing over OIDC) and whoever started the run already chose the bump.
+// With --ci the versions are staged (npm stage publish), not published: a
+// maintainer approves them on npmjs.com (Staged Packages tab) with 2FA
+// before they go live, so the workflow alone can't release anything.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -129,11 +132,20 @@ async function main() {
   run('git', ['tag', `v${newVersion}`], { cwd: ROOT })
   run('git', ['push', 'origin', 'main', '--follow-tags'], { cwd: ROOT })
 
-  console.log('\n== publish eve-starmap ==')
-  run('npm', ['publish', '--access', 'public'], { cwd: CORE_DIR, shell: NPM_SHELL })
+  const publish = ci ? ['stage', 'publish', '--access', 'public'] : ['publish', '--access', 'public']
+  const verb = ci ? 'stage' : 'publish'
 
-  console.log('\n== publish eve-starmap-react ==')
-  run('npm', ['publish', '--access', 'public'], { cwd: REACT_DIR, shell: NPM_SHELL })
+  console.log(`\n== ${verb} eve-starmap ==`)
+  run('npm', publish, { cwd: CORE_DIR, shell: NPM_SHELL })
+
+  console.log(`\n== ${verb} eve-starmap-react ==`)
+  run('npm', publish, { cwd: REACT_DIR, shell: NPM_SHELL })
+
+  if (ci) {
+    console.log(`\nStaged v${newVersion}. Approve both on npmjs.com (each package's Staged Packages tab)`)
+    console.log('or with `npm stage list <package>` and `npm stage approve <id>`. Nothing is live until then.')
+    return
+  }
 
   console.log(`\nDone. Released v${newVersion}:`)
   console.log(`  https://www.npmjs.com/package/eve-starmap/v/${newVersion}`)
